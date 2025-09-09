@@ -11,26 +11,53 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
+var bdPointer *sql.DB
+
 func main() {
-	fmt.Printf("URL: ")
-	var url string
-	var uuid string
+
+	//var err error
+	var opt string
+	var err error
+
+	bdPointer, err = prepareBD()
+	defer bdPointer.Close()
+
 	scanner := bufio.NewScanner(os.Stdin)
-	if scanner.Scan() {
-		url = scanner.Text()
+
+	if err != nil {
+		log.Fatal("error: %w", err)
 	}
+
+	fmt.Println("0-Cadastrar, 1-Recuperar")
+
+	if scanner.Scan() {
+
+		opt = scanner.Text()
+	}
+	switch opt {
+	case "0":
+		saveURL()
+	case "1":
+		findURL()
+	}
+
+}
+
+func prepareBD() (*sql.DB, error) {
 
 	db, err := sql.Open("sqlite3", "./meudb.db")
 
 	if err != nil {
-		log.Println("falha ao preparar bd")
-	}
-	err = db.Ping()
-	if err != nil {
-		log.Fatal("Erro ao conectar")
+		return nil, fmt.Errorf("falha ao preparar bd %w", err)
+
 	}
 
-	defer db.Close()
+	err = db.Ping()
+	if err != nil {
+		//	log.Fatal("TESTE")
+		db.Close()
+		return nil, fmt.Errorf("nao conectou ao bd %w", err)
+	}
 
 	log.Println("Conexão estabelecida")
 
@@ -46,34 +73,54 @@ func main() {
 		log.Fatal("error creating table, ", err)
 	}
 
-	insertStmt, err := db.Prepare("INSERT INTO url (originalURL, shortID) VALUES (?, ?)")
-	if err != nil {
-		log.Fatal("erro ao preparar inserção", err)
+	return db, err
+
+}
+
+func saveURL() {
+	var url string
+	scanner := bufio.NewScanner(os.Stdin)
+
+	fmt.Printf("URL: ")
+	if scanner.Scan() {
+		url = scanner.Text()
+
+		insertStmt, err := bdPointer.Prepare("INSERT INTO url (originalURL, shortID) VALUES (?, ?)")
+		if err != nil {
+			log.Fatal("erro ao preparar inserção", err)
+		}
+
+		_, err = insertStmt.Exec(url, CreateShortUUID())
+
+		if err != nil {
+			log.Fatal("erro a inserir dados", err)
+		}
+		log.Println("Dados salvos ao bd")
 	}
+}
 
-	_, err = insertStmt.Exec(url, CreateShortUUID())
-
-	if err != nil {
-		log.Fatal("erro a inserir dados", err)
-	}
-	log.Println("Dados salvos ao bd")
-
+func findURL() {
 	var newURL string
+	var err error
+	scanner := bufio.NewScanner(os.Stdin)
+	var uuid string
 	fmt.Printf("Código: ")
 	if scanner.Scan() {
+
 		uuid = scanner.Text()
 		if uuid != "" {
-			newURL, err = GetLongURL(db, uuid)
+			newURL, err = GetLongURL(bdPointer, uuid)
 			if err != nil {
 				log.Println(err)
 			}
-			fmt.Printf("URL ACHADO: %s\n", newURL)
+			if newURL != "" {
+				fmt.Printf("URL ACHADO: %s\n", newURL)
+			}
 		} else {
 			fmt.Printf("INPUT MALFORMADO\n")
 		}
 
 	}
-
 }
 
 func GetLongURL(db *sql.DB, shortID string) (string, error) {
@@ -84,7 +131,7 @@ func GetLongURL(db *sql.DB, shortID string) (string, error) {
 	err := db.QueryRow(selectSQL, shortID).Scan(&originalURL)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return "", fmt.Errorf("nenhum url achado pro shortid %s\n", shortID)
+			return "", fmt.Errorf("nenhum url achado pro shortid %s", shortID)
 		}
 		return "", err
 	}
